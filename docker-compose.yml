@@ -1,0 +1,68 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: selam_cafeteria_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-selam_cafeteria}
+      POSTGRES_USER: ${POSTGRES_USER:-selam_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-selam_local_dev_password}
+      TZ: Africa/Addis_Ababa
+    ports:
+      - "5432:5432"
+    volumes:
+      - selam_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-selam_admin} -d ${POSTGRES_DB:-selam_cafeteria}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: selam_cafeteria_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_NAME: "SELAM CAFETERIA MANAGEMENT SYSTEM"
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-selam_admin}:${POSTGRES_PASSWORD:-selam_local_dev_password}@db:5432/${POSTGRES_DB:-selam_cafeteria}
+      TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-selam_admin}:${POSTGRES_PASSWORD:-selam_local_dev_password}@db:5432/${POSTGRES_DB:-selam_cafeteria}_test
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-selam_hospital_dev_jwt_secret_change_in_production_2026}
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      DEPLOYMENT_NODE_MODE: ${DEPLOYMENT_NODE_MODE:-hospital_local_server}
+      NODE_DEVICE_ID: ${NODE_DEVICE_ID:-selam-dilla-srv-01}
+      UPLOAD_DIR: /app/uploads
+      SMS_PRIMARY_API_KEY: ${SMS_PRIMARY_API_KEY:-}
+      SMS_SECONDARY_API_KEY: ${SMS_SECONDARY_API_KEY:-}
+      SMS_CALLBACK_SECRET: ${SMS_CALLBACK_SECRET:-selam-sms-callback-dev-secret}
+    ports:
+      - "8000:8000"
+    volumes:
+      - selam_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: selam_cafeteria_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+volumes:
+  selam_pg_data:
+  selam_uploads:

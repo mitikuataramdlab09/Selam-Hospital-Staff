@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Selam Cafeteria",
+    "slug": "selam-cafeteria-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F8FAFC",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "et.selamhospital.cafeteria"
+    },
+    "android": {
+      "package": "et.selamhospital.cafeteria",
+      "usesCleartextTraffic": true
+    },
+    "plugins": ["expo-secure-store"]
+  }
+}
