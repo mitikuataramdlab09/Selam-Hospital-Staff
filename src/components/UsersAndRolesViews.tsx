@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   UserCheck,
   UserPlus,
+  Users,
   UserX,
   X,
 } from "lucide-react";
@@ -1051,6 +1052,76 @@ export const UserManagementView: React.FC<CommonProps> = ({ lang, calendarMode, 
           </div>
         </div>
       )}
+
+      {/* Staff Summary KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter("all");
+            setPage(1);
+          }}
+          className={`text-left bg-white border rounded-xl p-4 shadow-sm transition-colors cursor-pointer ${
+            statusFilter === "all" ? "border-[#0F294A] ring-1 ring-[#0F294A]/20" : "border-slate-200 hover:border-slate-300"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {t.totalStaffKpi}
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-[#0F294A]/10 text-[#0F294A] flex items-center justify-center">
+              <Users className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{users.length}</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter("active");
+            setPage(1);
+          }}
+          className={`text-left bg-white border rounded-xl p-4 shadow-sm transition-colors cursor-pointer ${
+            statusFilter === "active" ? "border-[#0D9488] ring-1 ring-[#0D9488]/20" : "border-slate-200 hover:border-slate-300"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {t.activeStaffKpi}
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#16A34A] flex items-center justify-center">
+              <UserCheck className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-[#16A34A] mt-2">
+            {users.filter((u) => u.is_active).length}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter("inactive");
+            setPage(1);
+          }}
+          className={`text-left bg-white border rounded-xl p-4 shadow-sm transition-colors cursor-pointer ${
+            statusFilter === "inactive" ? "border-amber-500 ring-1 ring-amber-500/20" : "border-slate-200 hover:border-slate-300"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {t.inactiveStaffKpi}
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-amber-50 text-[#D97706] flex items-center justify-center">
+              <UserX className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-[#D97706] mt-2">
+            {users.filter((u) => !u.is_active).length}
+          </p>
+        </button>
+      </div>
 
       {/* Search, Filter & Sort Toolbar */}
       <div className="flex flex-wrap items-center gap-3">

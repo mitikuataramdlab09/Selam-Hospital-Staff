@@ -382,6 +382,8 @@ export async function disableSuperAdminMfa(
 export async function superAdminSetupRequest(payload: {
   full_name: string;
   username: string;
+  email?: string | null;
+  phone_number?: string | null;
   password: string;
   confirm_password: string;
 }): Promise<AuthUser> {

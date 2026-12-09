@@ -56,6 +56,8 @@ class SuperAdminSetupRequest(BaseModel):
 
     full_name: str = Field(..., min_length=2, max_length=150)
     username: str = Field(..., min_length=3, max_length=80)
+    email: Optional[str] = Field(default=None, max_length=150)
+    phone_number: Optional[str] = Field(default=None, max_length=40)
     password: str = Field(..., min_length=1, max_length=128)
     confirm_password: str = Field(..., min_length=1, max_length=128)
 
@@ -76,6 +78,26 @@ class SuperAdminSetupRequest(BaseModel):
                 "Username must be 3–80 characters using lowercase letters, numbers, dots, underscores, or hyphens."
             )
         return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_optional_email(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip().lower()
+        if not cleaned:
+            return None
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", cleaned):
+            raise ValueError("Please enter a valid email address.")
+        return cleaned
+
+    @field_validator("phone_number")
+    @classmethod
+    def validate_optional_phone(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class SuperAdminInvitationCreateRequest(BaseModel):

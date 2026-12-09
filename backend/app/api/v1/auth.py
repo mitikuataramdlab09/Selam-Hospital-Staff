@@ -227,6 +227,8 @@ def setup_first_super_admin(
             full_name=payload.full_name,
             username=payload.username,
             password=payload.password,
+            email=payload.email,
+            phone_number=payload.phone_number,
             lock_source="web_setup",
         )
     except IntegrityError as exc:

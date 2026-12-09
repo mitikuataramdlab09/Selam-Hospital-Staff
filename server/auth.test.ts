@@ -1850,6 +1850,413 @@ describe("SELAM Cafeteria Super Admin Authentication & Security Verification", (
     });
     assert.equal(revokedVerifyRes.status, 401);
   });
+
+  test("21. Initial setup email/phone persistence, staff password reset session revocation, forced change, deactivation & strict RBAC", async () => {
+    authRateLimiter.clearAll();
+
+    // 21a. Isolated DB verifies optional email & phone_number on initial Super Admin setup + duplicate lock
+    const setupDir = fs.mkdtempSync(path.join(os.tmpdir(), "selam-setup-meta-"));
+    const setupDb = openDatabase(path.join(setupDir, "setup_meta.db"));
+    const setupApp = createApiApp({ getDatabase: () => setupDb });
+    const setupServer = await new Promise<http.Server>((resolve) => {
+      const s = setupApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    try {
+      const addr = setupServer.address() as { port: number };
+      const setupBase = `http://127.0.0.1:${addr.port}/api/v1`;
+
+      const badEmailRes = await fetch(`${setupBase}/auth/super-admin/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: "Owner Admin",
+          username: "owneradmin",
+          email: "not-an-email",
+          phone_number: "+251911000001",
+          password: "abcdefgh",
+          confirm_password: "abcdefgh",
+        }),
+      });
+      assert.equal(badEmailRes.status, 422);
+
+      const okSetupRes = await fetch(`${setupBase}/auth/super-admin/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: "Owner Admin",
+          username: "owneradmin",
+          email: "owner@selamhospital.org",
+          phone_number: "+251911000001",
+          password: "abcdefgh",
+          confirm_password: "abcdefgh",
+        }),
+      });
+      assert.equal(okSetupRes.status, 201);
+      const okBody = await okSetupRes.json();
+      assert.equal(okBody.email, "owner@selamhospital.org");
+      assert.equal(okBody.phone_number, "+251911000001");
+      assert.equal(okBody.is_super_admin, true);
+
+      const secondSetupRes = await fetch(`${setupBase}/auth/super-admin/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: "Second Admin",
+          username: "secondadmin",
+          password: "abcdefgh",
+          confirm_password: "abcdefgh",
+        }),
+      });
+      assert.equal(secondSetupRes.status, 403);
+    } finally {
+      await new Promise<void>((resolve) => setupServer.close(() => resolve()));
+      setupDb.close();
+      fs.rmSync(setupDir, { recursive: true, force: true });
+    }
+
+    // 21b. Log in as Super Admin on main QA DB
+    const saLogin = await jsonReq("/auth/super-admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: SA_USERNAME, password: "abcdefgh", portal: "super_admin" }),
+    });
+    assert.equal(saLogin.status, 200);
+    const saHeaders = {
+      Authorization: `Bearer ${saLogin.body.access_token}`,
+      "Content-Type": "application/json",
+    };
+
+    const rolesRes = await jsonReq("/roles", { headers: saHeaders });
+    assert.equal(rolesRes.status, 200);
+    const cashierRole = rolesRes.body.find((r: any) => r.role_name === "Cashier");
+    const superRole = rolesRes.body.find((r: any) => r.role_name === "Super Admin");
+    const deptsRes = await jsonReq("/departments", { headers: saHeaders });
+    const cashierDept = deptsRes.body[0];
+
+    // Create a Cashier staff user with permanent credentials (no initial forced change)
+    const createStaff = await jsonReq("/users", {
+      method: "POST",
+      headers: saHeaders,
+      body: JSON.stringify({
+        full_name: "Selam Cashier",
+        username: "cashier.rbac",
+        role_id: cashierRole.id,
+        department_id: cashierDept.id,
+        position: "POS Cashier",
+        password: "cashierpw",
+        confirm_password: "cashierpw",
+        must_change_password: false,
+      }),
+    });
+    assert.equal(createStaff.status, 201);
+    const createdStaffId = createStaff.body.id as string;
+
+    // Staff signs in via staff portal
+    const staffLogin1 = await jsonReq("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "cashier.rbac", password: "cashierpw", portal: "staff" }),
+    });
+    assert.equal(staffLogin1.status, 200);
+    const staffToken1 = staffLogin1.body.access_token as string;
+    const staffRefresh1 = staffLogin1.body.refresh_token as string;
+    const staffHeaders1 = {
+      Authorization: `Bearer ${staffToken1}`,
+      "Content-Type": "application/json",
+    };
+
+    // Strict RBAC checks: Cashier cannot create Super Admin, modify users, modify roles, view users, view Owner Finance, or view Payroll
+    assert.equal((await jsonReq("/users", { headers: staffHeaders1 })).status, 403);
+    assert.equal(
+      (
+        await jsonReq("/users", {
+          method: "POST",
+          headers: staffHeaders1,
+          body: JSON.stringify({
+            full_name: "Rogue Admin",
+            username: "rogueadmin",
+            role_id: superRole.id,
+            password: "roguepass",
+            confirm_password: "roguepass",
+          }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await jsonReq(`/users/${createdStaffId}`, {
+          method: "PUT",
+          headers: staffHeaders1,
+          body: JSON.stringify({ role_id: superRole.id }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await jsonReq(`/roles/${cashierRole.id}/permissions`, {
+          method: "PUT",
+          headers: staffHeaders1,
+          body: JSON.stringify({ permission_names: ["users.manage", "roles.manage"] }),
+        })
+      ).status,
+      403
+    );
+    assert.equal((await jsonReq("/owner/dashboard", { headers: staffHeaders1 })).status, 403);
+    assert.equal((await jsonReq("/payroll/dashboard", { headers: staffHeaders1 })).status, 403);
+
+    // Super Admin resets staff password -> SQL runs cleanly (200), revokes all prior staff sessions immediately
+    const resetRes = await jsonReq(`/users/${createdStaffId}/reset-password`, {
+      method: "POST",
+      headers: saHeaders,
+      body: JSON.stringify({
+        temporary_password: "tempresetpw",
+        confirm_temporary_password: "tempresetpw",
+        revoke_sessions: true,
+      }),
+    });
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.body.must_change_password, true);
+
+    // Prior Bearer access token & refresh token must be rejected immediately (401)
+    assert.equal((await jsonReq("/auth/me", { headers: staffHeaders1 })).status, 401);
+    assert.equal(
+      (
+        await jsonReq("/auth/refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: staffRefresh1 }),
+        })
+      ).status,
+      401
+    );
+
+    // Staff signs in with temporary password -> must_change_password=true blocks operational routes until changed
+    const staffLogin2 = await jsonReq("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "cashier.rbac", password: "tempresetpw", portal: "staff" }),
+    });
+    assert.equal(staffLogin2.status, 200);
+    assert.equal(staffLogin2.body.user.must_change_password, true);
+    const staffHeaders2 = {
+      Authorization: `Bearer ${staffLogin2.body.access_token}`,
+      "Content-Type": "application/json",
+    };
+    assert.equal((await jsonReq("/products", { headers: staffHeaders2 })).status, 403);
+
+    // Staff sets personal permanent password -> operational access restored
+    const staffChangePw = await jsonReq("/auth/change-password", {
+      method: "POST",
+      headers: staffHeaders2,
+      body: JSON.stringify({
+        current_password: "tempresetpw",
+        new_password: "personalpw",
+        confirm_password: "personalpw",
+      }),
+    });
+    assert.equal(staffChangePw.status, 200);
+
+    const staffLogin3 = await jsonReq("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "cashier.rbac", password: "personalpw", portal: "staff" }),
+    });
+    assert.equal(staffLogin3.status, 200);
+    assert.equal(staffLogin3.body.user.must_change_password, false);
+    const staffHeaders3 = { Authorization: `Bearer ${staffLogin3.body.access_token}` };
+    assert.equal((await jsonReq("/products", { headers: staffHeaders3 })).status, 200);
+
+    // Super Admin deactivates staff account -> active session revoked & login denied (403)
+    const deactivateRes = await jsonReq(`/users/${createdStaffId}/status`, {
+      method: "PATCH",
+      headers: saHeaders,
+      body: JSON.stringify({ is_active: false }),
+    });
+    assert.equal(deactivateRes.status, 200);
+    assert.equal(deactivateRes.body.is_active, false);
+    assert.equal((await jsonReq("/auth/me", { headers: staffHeaders3 })).status, 403);
+    assert.equal(
+      (
+        await jsonReq("/auth/refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: staffLogin3.body.refresh_token }),
+        })
+      ).status,
+      401
+    );
+
+    const blockedLogin = await jsonReq("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "cashier.rbac", password: "personalpw", portal: "staff" }),
+    });
+    assert.equal(blockedLogin.status, 403);
+  });
+
+  test("22. Full 10-step Initial Super Admin Signup -> Login -> Dashboard -> Lock -> Restart -> Data Preservation", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "selam-e2e10-"));
+    const e2eDbPath = path.join(dir, "e2e10.db");
+    let e2eDb = openDatabase(e2eDbPath);
+
+    // Seed pre-existing cafeteria product & category records to verify non-destructive preservation
+    const catRow = e2eDb.prepare("SELECT id FROM product_categories LIMIT 1").get() as { id: string };
+    const unitRow = e2eDb.prepare("SELECT id FROM units_of_measure LIMIT 1").get() as { id: string };
+    const prodId = crypto.randomUUID();
+    e2eDb
+      .prepare(
+        `INSERT INTO products (id, product_code, product_name, category_id, unit_id, selling_price, purchase_price, is_active, is_available_for_service, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+      )
+      .run(prodId, "SKU-E2E-001", "Selam Shiro Meal", catRow.id, unitRow.id, 180, 90, utcNowIso(), utcNowIso());
+
+    let e2eApp = createApiApp({ getDatabase: () => e2eDb });
+    let e2eServer = await new Promise<http.Server>((resolve) => {
+      const s = e2eApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+
+    try {
+      const addr1 = e2eServer.address() as { port: number };
+      const api1 = `http://127.0.0.1:${addr1.port}/api/v1`;
+
+      // Step 1: No Super Admin exists -> signup gate open (health + bootstrap-status)
+      const health1 = await (await fetch(`${api1}/health`)).json();
+      const bs1 = await (await fetch(`${api1}/auth/bootstrap-status`)).json();
+      assert.equal(health1.super_admin_initialized, false);
+      assert.equal(bs1.super_admin_initialized, false);
+      assert.equal(bs1.setup_open, true);
+
+      // Step 2: Initial Super Admin signup succeeds (201)
+      const signupRes = await fetch(`${api1}/auth/super-admin/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: "Hospital Owner Admin",
+          username: "hospitaladmin",
+          email: "admin@selamhospital.org",
+          phone_number: "+251911223344",
+          password: "selamowner",
+          confirm_password: "selamowner",
+        }),
+      });
+      assert.equal(signupRes.status, 201);
+      const signupUser = await signupRes.json();
+      assert.equal(signupUser.username, "hospitaladmin");
+      assert.equal(signupUser.role_name, "Super Admin");
+      assert.equal(signupUser.is_super_admin, true);
+
+      // Step 3: Account persisted in database
+      const storedUser = e2eDb
+        .prepare("SELECT username, is_super_admin, is_initial_super_admin, is_active, email, phone_number FROM users WHERE id = ?")
+        .get(signupUser.id) as {
+        username: string;
+        is_super_admin: number;
+        is_initial_super_admin: number;
+        is_active: number;
+        email: string;
+        phone_number: string;
+      };
+      assert.equal(storedUser.username, "hospitaladmin");
+      assert.equal(storedUser.is_super_admin, 1);
+      assert.equal(storedUser.is_initial_super_admin, 1);
+      assert.equal(storedUser.is_active, 1);
+      assert.equal(storedUser.email, "admin@selamhospital.org");
+      assert.equal(storedUser.phone_number, "+251911223344");
+
+      // Step 4: Signup locks immediately -> bootstrap-status triggers Login view
+      const bs2 = await (await fetch(`${api1}/auth/bootstrap-status`)).json();
+      assert.equal(bs2.super_admin_initialized, true);
+      assert.equal(bs2.initial_setup_completed, true);
+      assert.equal(bs2.setup_open, false);
+
+      // Step 5: Newly created Super Admin logs in
+      const loginRes = await fetch(`${api1}/auth/super-admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: "hospitaladmin",
+          password: "selamowner",
+          portal: "super_admin",
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const loginJson = await loginRes.json();
+      assert.ok(loginJson.access_token);
+      assert.equal(loginJson.user.username, "hospitaladmin");
+
+      // Step 6: Super Admin Dashboard endpoints open cleanly
+      const saHeaders = { Authorization: `Bearer ${loginJson.access_token}` };
+      const overviewRes = await fetch(`${api1}/auth/super-admin/security-overview`, { headers: saHeaders });
+      assert.equal(overviewRes.status, 200);
+      const usersRes = await fetch(`${api1}/users`, { headers: saHeaders });
+      assert.equal(usersRes.status, 200);
+
+      // Step 7: Repeated Super Admin signup is rejected (403)
+      const repeatSignup = await fetch(`${api1}/auth/super-admin/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: "Second Admin",
+          username: "secondadmin",
+          password: "selamsecond",
+          confirm_password: "selamsecond",
+        }),
+      });
+      assert.equal(repeatSignup.status, 403);
+
+      // Step 8: Simulate server restart (close & reopen DB + Express server) -> signup remains locked
+      await new Promise<void>((resolve) => e2eServer.close(() => resolve()));
+      e2eDb.close();
+      e2eDb = openDatabase(e2eDbPath);
+      e2eApp = createApiApp({ getDatabase: () => e2eDb });
+      e2eServer = await new Promise<http.Server>((resolve) => {
+        const s = e2eApp.listen(0, "127.0.0.1", () => resolve(s));
+      });
+      const addr2 = e2eServer.address() as { port: number };
+      const api2 = `http://127.0.0.1:${addr2.port}/api/v1`;
+
+      const bsAfterRestart = await (await fetch(`${api2}/auth/bootstrap-status`)).json();
+      assert.equal(bsAfterRestart.super_admin_initialized, true);
+      assert.equal(bsAfterRestart.setup_open, false);
+      const repeatAfterRestart = await fetch(`${api2}/auth/super-admin/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: "Restart Intruder",
+          username: "intruder",
+          password: "selamowner",
+          confirm_password: "selamowner",
+        }),
+      });
+      assert.equal(repeatAfterRestart.status, 403);
+
+      // Step 9: Incorrect password is rejected (401)
+      const badLogin = await fetch(`${api2}/auth/super-admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: "hospitaladmin",
+          password: "wrongpasswd",
+          portal: "super_admin",
+        }),
+      });
+      assert.equal(badLogin.status, 401);
+
+      // Step 10: Pre-existing cafeteria records remain intact
+      const preservedProd = e2eDb
+        .prepare("SELECT product_code, product_name, selling_price FROM products WHERE id = ?")
+        .get(prodId) as { product_code: string; product_name: string; selling_price: string | number };
+      assert.equal(preservedProd.product_code, "SKU-E2E-001");
+      assert.equal(preservedProd.product_name, "Selam Shiro Meal");
+      assert.equal(Number(preservedProd.selling_price), 180);
+    } finally {
+      await new Promise<void>((resolve) => e2eServer.close(() => resolve()));
+      e2eDb.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 

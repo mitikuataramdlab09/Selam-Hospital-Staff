@@ -37,7 +37,7 @@ interface LoginViewProps {
   backendErrorKind?: "backend_offline" | "database_unavailable" | null;
   superAdminInitialized: boolean | null;
   publicInfo: PublicSystemInfo | null;
-  onRetryHealth: () => void;
+  onRetryHealth: () => void | Promise<void>;
   onLogin: (
     username: string,
     password: string,
@@ -94,6 +94,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   // Stage 1 First Super Admin Setup / Authorized Recovery fields
   const [fullName, setFullName] = useState("");
+  const [setupEmail, setSetupEmail] = useState("");
+  const [setupPhone, setSetupPhone] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const [recoveryReason, setRecoveryReason] = useState("");
@@ -107,6 +109,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [passkeySubmitting, setPasskeySubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const setupCompletedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const webAuthnSupported = isWebAuthnSupported();
@@ -114,21 +117,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const backendUnavailable = !backendChecking && !health;
   // CASE A: Backend verified online AND no Super Admin exists
   const canShowFirstAdminButton = Boolean(health) && superAdminInitialized === false;
-  // CASE B: Backend verified online AND Super Admin already exists
+  // CASE B/C/E: Backend verified online AND Super Admin already exists
   const superAdminExists = Boolean(health) && superAdminInitialized === true;
 
-  // Never keep setup form open if backend is unavailable (CASE C) or Super Admin already exists (CASE B)
+  // Automatic switching:
+  // CASE A: No Super Admin exists -> automatically display dedicated Initial Super Admin Registration
+  // CASE B/C/E: Super Admin exists or backend unavailable -> never open public signup
   useEffect(() => {
     if (!health || superAdminInitialized !== false) {
+      if (superAdminInitialized === true) {
+        setupCompletedRef.current = false;
+      }
       if (mode === "setup") {
         setMode("signin");
       }
       return;
     }
-    if (initialMode === "setup") {
+    if (!setupCompletedRef.current && (initialMode === "setup" || superAdminInitialized === false)) {
       setMode("setup");
     }
-  }, [health, superAdminInitialized, initialMode, mode]);
+  }, [health, superAdminInitialized, initialMode]);
 
   const resetMessages = () => {
     setError(null);
@@ -223,6 +231,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
         setError(lang === "am" ? "ሙሉ ስም እና የተጠቃሚ ስም ያስፈልጋሉ።" : "Full name and username are required.");
         return;
       }
+      const cleanedSetupEmail = setupEmail.trim().toLowerCase();
+      if (cleanedSetupEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedSetupEmail)) {
+        setError(lang === "am" ? "እባክዎ ትክክለኛ የኢሜይል አድራሻ ያስገቡ።" : "Please enter a valid email address.");
+        return;
+      }
       if (!isStrictLowercasePassword(password)) {
         setError(STRICT_PASSWORD_ERROR);
         return;
@@ -237,16 +250,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
         await superAdminSetupRequest({
           full_name: fullName.trim(),
           username: username.trim().toLowerCase(),
+          email: cleanedSetupEmail || null,
+          phone_number: setupPhone.trim() || null,
           password,
           confirm_password: confirmPassword,
         });
-        setSuccessMsg(t.firstSuperAdminCreated);
+        setupCompletedRef.current = true;
         setFullName("");
+        setSetupEmail("");
+        setSetupPhone("");
         setPassword("");
         setConfirmPassword("");
         setPortal("super_admin");
         setMode("signin");
-        onRetryHealth();
+        setSuccessMsg(t.firstSuperAdminCreated);
+        await onRetryHealth();
       } catch (err) {
         if (err instanceof ApiError && err.isDatabaseError) {
           setError(t.databaseUnavailable);
@@ -446,6 +464,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 {t.appName}
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5">{orgSubtitle}</p>
+              <p className="text-[11px] font-medium text-[#0D9488] mt-1">
+                {lang === "am"
+                  ? "ሰርቨር: Selam Hospital Cafeteria Server"
+                  : "Server: Selam Hospital Cafeteria Server"}
+              </p>
             </div>
 
             {/* Centered Welcome Headline */}
@@ -700,6 +723,39 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 )}
               </div>
 
+              {mode === "setup" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="auth-setup-email" className="block text-xs font-medium text-slate-700 mb-1">
+                      {lang === "am" ? "ኢሜይል አድራሻ" : "Email Address"}
+                    </label>
+                    <input
+                      id="auth-setup-email"
+                      type="email"
+                      autoComplete="email"
+                      value={setupEmail}
+                      onChange={(e) => setSetupEmail(e.target.value)}
+                      className="w-full px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+                      placeholder="admin@selamhospital.org"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="auth-setup-phone" className="block text-xs font-medium text-slate-700 mb-1">
+                      {lang === "am" ? "ስልክ ቁጥር" : "Phone Number"}
+                    </label>
+                    <input
+                      id="auth-setup-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      value={setupPhone}
+                      onChange={(e) => setSetupPhone(e.target.value)}
+                      className="w-full px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+                      placeholder="+251 9..."
+                    />
+                  </div>
+                </div>
+              )}
+
               {mode === "forgot" && recoveryStep === "request" && (
                 <div>
                   <label htmlFor="auth-recovery-reason" className="block text-xs font-medium text-slate-700 mb-1">
@@ -896,34 +952,32 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
               )}
 
-              {/* CASE B — First Super Admin exists: hide Sign Up completely & instruct staff to contact administrator */}
+              {/* CASE B/C/E — First Super Admin exists: hide Sign Up completely */}
               {mode === "signin" && superAdminExists && (
                 <p className="text-center text-[11px] text-slate-500 pt-1">
-                  {t.contactAdminCreateAccount}
+                  {portal === "super_admin" ? t.superAdminLockedHint : t.contactAdminCreateAccount}
                 </p>
               )}
 
-              {mode !== "signin" && (
+              {mode === "forgot" && (
                 <div className="flex items-center justify-between text-xs pt-1">
-                  {mode === "forgot" && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError(null);
-                        setSuccessMsg(null);
-                        setRecoveryStep((s) => (s === "request" ? "confirm" : "request"));
-                      }}
-                      className="text-[#0D9488] font-medium hover:underline"
-                    >
-                      {recoveryStep === "request"
-                        ? lang === "am"
-                          ? "የመልሶ ማግኛ ኮድ አለኝ"
-                          : "I already have a recovery code"
-                        : lang === "am"
-                        ? "አዲስ ጥያቄ ላክ"
-                        : "Request a new code"}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setSuccessMsg(null);
+                      setRecoveryStep((s) => (s === "request" ? "confirm" : "request"));
+                    }}
+                    className="text-[#0D9488] font-medium hover:underline"
+                  >
+                    {recoveryStep === "request"
+                      ? lang === "am"
+                        ? "የመልሶ ማግኛ ኮድ አለኝ"
+                        : "I already have a recovery code"
+                      : lang === "am"
+                      ? "አዲስ ጥያቄ ላክ"
+                      : "Request a new code"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

@@ -639,12 +639,18 @@ export function createApiRouter(getDatabase: () => DatabaseSync): Router {
     const body = (req.body || {}) as {
       full_name?: string;
       username?: string;
+      email?: string | null;
+      phone_number?: string | null;
       password?: string;
       confirm_password?: string;
     };
 
     const fullName = String(body.full_name || "").trim();
     const normalizedUsername = String(body.username || "").trim().toLowerCase();
+    const rawEmail = typeof body.email === "string" ? body.email.trim() : "";
+    const normalizedEmail = rawEmail ? rawEmail.toLowerCase() : null;
+    const rawPhone = typeof body.phone_number === "string" ? body.phone_number.trim() : "";
+    const cleanedPhone = rawPhone ? rawPhone.slice(0, 40) : null;
     const password = String(body.password || "");
     const confirmPassword = String(body.confirm_password || "");
 
@@ -656,6 +662,10 @@ export function createApiRouter(getDatabase: () => DatabaseSync): Router {
       res.status(422).json({
         detail: "Username must be 3-50 characters and contain only letters, numbers, '.', '_', or '-'.",
       });
+      return;
+    }
+    if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      res.status(422).json({ detail: "Please enter a valid email address." });
       return;
     }
 
@@ -702,6 +712,17 @@ export function createApiRouter(getDatabase: () => DatabaseSync): Router {
         return;
       }
 
+      if (normalizedEmail) {
+        const dupEmail = db
+          .prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(?)")
+          .get(normalizedEmail);
+        if (dupEmail) {
+          db.exec("ROLLBACK");
+          res.status(409).json({ detail: "Email address is already registered." });
+          return;
+        }
+      }
+
       const superRole = db
         .prepare("SELECT id FROM roles WHERE role_name = 'Super Admin'")
         .get() as { id: string } | undefined;
@@ -715,10 +736,20 @@ export function createApiRouter(getDatabase: () => DatabaseSync): Router {
       const userId = crypto.randomUUID();
       db.prepare(
         `INSERT INTO users (
-          id, full_name, username, password_hash, role_id, is_active, is_super_admin,
+          id, full_name, username, email, phone_number, password_hash, role_id, is_active, is_super_admin,
           is_initial_super_admin, must_change_password, failed_login_attempts, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 1, 1, 1, 0, 0, ?, ?)`
-      ).run(userId, fullName, normalizedUsername, hashPassword(password), superRole.id, now, now);
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 1, 0, 0, ?, ?)`
+      ).run(
+        userId,
+        fullName,
+        normalizedUsername,
+        normalizedEmail,
+        cleanedPhone,
+        hashPassword(password),
+        superRole.id,
+        now,
+        now
+      );
 
       markInitialSetupCompleted(db, {
         userId,
@@ -3863,7 +3894,7 @@ export function createApiRouter(getDatabase: () => DatabaseSync): Router {
     const nowIso = utcNowIso();
     db.prepare(
       "UPDATE users SET password_hash = ?, must_change_password = 1, failed_login_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?"
-    ).run(hashPassword(tempPw), nowIso, nowIso, user.id);
+    ).run(hashPassword(tempPw), nowIso, user.id);
 
     if (body.revoke_sessions !== false) {
       db.prepare("UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(

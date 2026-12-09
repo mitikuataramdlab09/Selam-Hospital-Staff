@@ -184,14 +184,17 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     confirmPassword: "Confirm Password",
     createSuperAdminBtn: "Create Super Admin Account",
     createFirstSuperAdminBtn: "Create First Super Admin Account",
-    firstSuperAdminCreated: "Super Admin account created successfully. Please sign in.",
+    firstSuperAdminCreated: "Account Created Successfully. Sign in below to open the Super Admin Dashboard.",
     firstAdminPasswordHint:
       "Password must contain 8–12 lowercase English letters only (a–z), without spaces, numbers, uppercase letters or symbols.",
     createNewEmployeeBtn: "+ Create New Employee Account",
     superAdminLoginTitle: "Welcome Back!",
     superAdminLoginSubtitle: "Please sign in to continue.",
-    setupTitle: "First Super Admin Registration",
-    setupSubtitle: "One-time setup for the initial Super Administrator account.",
+    setupTitle: "INITIAL SUPER ADMIN REGISTRATION",
+    setupSubtitle:
+      "No Super Admin account has been registered. Create your first administrator account to initialize the system.",
+    superAdminLockedHint:
+      "Initial Super Admin setup is complete and locked. Use Forgot Password if you need authorized account recovery.",
     allDepartments: "All Departments",
     sortNewest: "Newest First",
     sortNameAsc: "Name (A–Z)",
@@ -221,6 +224,9 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     revokeOtherSessionsBtn: "Sign Out All Other Devices",
     revokeSessionBtn: "Revoke Session",
     currentDeviceBadge: "Current Device",
+    totalStaffKpi: "Total Staff",
+    activeStaffKpi: "Active Staff",
+    inactiveStaffKpi: "Inactive Staff",
   },
   am: {
     appName: "ሰላም ካፍቴሪያ አስተዳደር ሥርዓት",
@@ -403,14 +409,17 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     confirmPassword: "የይለፍ ቃል ያረጋግጡ",
     createSuperAdminBtn: "የሱፐር አድሚን መለያ ፍጠር",
     createFirstSuperAdminBtn: "የመጀመሪያውን የሱፐር አድሚን መለያ ፍጠር",
-    firstSuperAdminCreated: "የሱፐር አድሚን መለያ በተሳካ ሁኔታ ተፈጥሯል። እባክዎ ይግቡ።",
+    firstSuperAdminCreated: "መለያው በተሳካ ሁኔታ ተፈጥሯል። ወደ ሱፐር አድሚን ዳሽቦርድ ለመግባት ከታች ይግቡ።",
     firstAdminPasswordHint:
       "የይለፍ ቃል ከ8 እስከ 12 ንዑስ የእንግሊዝኛ ፊደላት (a–z) ብቻ መያዝ አለበት (ያለ ክፍተት፣ ቁጥር፣ አቢይ ፊደል ወይም ምልክት)።",
     createNewEmployeeBtn: "+ አዲስ የሠራተኛ መለያ ፍጠር",
     superAdminLoginTitle: "እንኳን በደህና መጡ!",
     superAdminLoginSubtitle: "ለመቀጠል እባክዎ ይግቡ።",
-    setupTitle: "የመጀመሪያውን ሱፐር አድሚን መመዝገቢያ",
-    setupSubtitle: "የመጀመሪያው ሱፐር አድሚን መለያ የአንድ ጊዜ ምዝገባ።",
+    setupTitle: "የመጀመሪያውን የሱፐር አድሚን መመዝገቢያ",
+    setupSubtitle:
+      "እስካሁን የተመዘገበ የሱፐር አድሚን መለያ የለም። ሥርዓቱን ለማስጀመር የመጀመሪያውን የአስተዳዳሪ መለያ ይፍጠሩ።",
+    superAdminLockedHint:
+      "የመጀመሪያው የሱፐር አድሚን መመዝገቢያ ተጠናቋል እና ተቆልፏል። የይለፍ ቃልዎን ከረሱ 'የይለፍ ቃል ረሱ?' የሚለውን ይጠቀሙ።",
     allDepartments: "ሁሉም ክፍሎች",
     sortNewest: "በቅርብ ጊዜ የተፈጠሩ",
     sortNameAsc: "ስም (A–Z)",
@@ -439,5 +448,8 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     revokeOtherSessionsBtn: "ሁሉንም ሌሎች መሣሪያዎች አውጣ",
     revokeSessionBtn: "ክፍለ-ጊዜውን ዝጋ",
     currentDeviceBadge: "አሁን ያለው መሣሪያ",
+    totalStaffKpi: "ጠቅላላ ሠራተኞች",
+    activeStaffKpi: "ንቁ ሠራተኞች",
+    inactiveStaffKpi: "የቦዘኑ ሠራተኞች",
   },
 };

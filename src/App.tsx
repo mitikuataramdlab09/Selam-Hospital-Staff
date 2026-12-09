@@ -356,6 +356,23 @@ export default function App() {
       setActiveView("owner_dashboard");
     } else if (user.permissions.includes("pos.sales.create")) {
       setActiveView("pos_terminal");
+    } else if (
+      user.permissions.includes("employees.create") ||
+      user.permissions.includes("attendance.manage")
+    ) {
+      setActiveView("employees");
+    } else if (
+      user.permissions.includes("inventory.receive") ||
+      user.permissions.includes("inventory.adjust")
+    ) {
+      setActiveView("inventory_overview");
+    } else if (user.permissions.includes("purchases.create")) {
+      setActiveView("purchase_orders");
+    } else if (
+      user.permissions.includes("recipes.view") ||
+      user.permissions.includes("food_safety.manage")
+    ) {
+      setActiveView("kitchen_dashboard");
     } else {
       setActiveView("dashboard");
     }
@@ -702,10 +719,7 @@ export default function App() {
   }
 
   if (!currentUser) {
-    const wantsSetupRoute =
-      typeof window !== "undefined" &&
-      isSetupPath(window.location.pathname) &&
-      superAdminInitialized === false;
+    const wantsSetupRoute = superAdminInitialized === false;
     return (
       <LoginView
         lang={lang}
@@ -715,9 +729,7 @@ export default function App() {
         backendErrorKind={backendErrorKind}
         superAdminInitialized={superAdminInitialized}
         publicInfo={publicInfo}
-        onRetryHealth={() => {
-          void checkBackend(false);
-        }}
+        onRetryHealth={() => checkBackend(false)}
         onLogin={handleLogin}
         onMfaAuthenticated={completeAuthenticatedLogin}
         initialMode={wantsSetupRoute ? "setup" : "signin"}
